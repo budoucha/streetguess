@@ -1093,6 +1093,7 @@ let gameActive = false;
 let preparingGame = false;
 let isSearching = false;
 let roundSearchRequestId = 0;
+let reviewViewRequestId = 0;
 let gameConfig = null;
 let roundNumber = 1;
 let roundRandom = Math.random;
@@ -1504,6 +1505,7 @@ async function startSelectedGame() {
 function openMainMenu() {
   gameActive = false;
   roundSearchRequestId += 1;
+  reviewViewRequestId += 1;
   stopRoundTimer();
   hideStatus();
   document.getElementById('mainMenu').classList.remove('hidden');
@@ -1578,6 +1580,7 @@ function beginRoundSearch() {
   stopRoundTimer();
   isSearching = true;
   roundSearchRequestId += 1;
+  reviewViewRequestId += 1;
   truePos = null;
   guessPos = null;
   const button = document.getElementById('guessBtn');
@@ -1828,7 +1831,7 @@ function submitGuess(timedOut = false) {
   const score = km === null ? 0 : calculateScore(km);
   const totalScore = roundHistory.reduce((sum, round) => sum + round.score, 0) + score;
 
-  roundHistory.push({ truePos: { ...truePos }, guessPos: finalGuess, km, score, timedOut });
+  roundHistory.push({ truePos: { ...truePos }, truePano: panoStart?.pano, guessPos: finalGuess, km, score, timedOut });
   isReviewing = true;
   if (guessMarker) { guessMarker.setMap(null); guessMarker = null; }
 
@@ -1862,7 +1865,44 @@ function submitGuess(timedOut = false) {
   setTimeout(() => drawRoundResult(km), 60);
 }
 
+function bindResultMarker(marker, position, panoId = null) {
+  marker.addListener('click', () => viewResultPanorama(position, panoId));
+}
+
+function viewResultPanorama(position, panoId = null) {
+  if (!gameActive || !isReviewing || isSearching) return;
+  const requestId = ++reviewViewRequestId;
+  const showPanorama = id => {
+    if (requestId !== reviewViewRequestId || !gameActive || !isReviewing || isSearching) return;
+    pano.setOptions({ linksControl: true, clickToGo: true });
+    pano.setPano(id);
+    pano.setPov({ heading: 0, pitch: 0 });
+    pano.setZoom(0);
+    hideStatus();
+  };
+  if (panoId) {
+    showPanorama(panoId);
+    return;
+  }
+  showStatus('ピン付近のストリートビューを探しています…');
+  svService.getPanorama({ location: position, radius: 50,
+    source: gameConfig.mode === 'challenge' || svSource === 'official'
+      ? google.maps.StreetViewSource.GOOGLE : google.maps.StreetViewSource.DEFAULT,
+    preference: google.maps.StreetViewPreference.NEAREST
+  }, (data, status) => {
+    if (requestId !== reviewViewRequestId || !gameActive || !isReviewing || isSearching) return;
+    if (status === google.maps.StreetViewStatus.OK) showPanorama(data.location.pano);
+    else {
+      showStatus('このピンの50 m以内にストリートビューが見つかりませんでした。別のピンを選べます。', false);
+      setTimeout(() => {
+        if (requestId === reviewViewRequestId && isReviewing && gameActive) hideStatus();
+      }, 4000);
+    }
+  });
+}
+
 function drawRoundResult(km) {
+  if (!gameActive || !isReviewing || isSearching) return;
   if (map._overlays) map._overlays.forEach(o => o.setMap(null));
   map._overlays = [];
   const total = roundHistory.length;
@@ -1871,16 +1911,20 @@ function drawRoundResult(km) {
     const alpha = 0.28 + 0.1 * (i / Math.max(total - 2, 1));
     const marker = new google.maps.Marker({
       position: round.truePos, map,
+      title: '正解地点のストリートビューを見る',
       label: { text: '正', color: 'rgba(255,255,255,.7)', fontWeight: '700', fontSize: '10px' },
       icon: { path: google.maps.SymbolPath.CIRCLE, scale: 7, fillColor: '#3f7d52', fillOpacity: alpha, strokeColor: '#fff', strokeWeight: 1.5, strokeOpacity: alpha + .1 }
     });
+    bindResultMarker(marker, round.truePos, round.truePano);
     map._overlays.push(marker);
     if (!round.guessPos) return;
     const guess = new google.maps.Marker({
       position: round.guessPos, map,
+      title: '推測地点のストリートビューを見る',
       label: { text: '推', color: 'rgba(255,255,255,.7)', fontWeight: '700', fontSize: '10px' },
       icon: { path: google.maps.SymbolPath.CIRCLE, scale: 7, fillColor: '#c8553d', fillOpacity: alpha, strokeColor: '#fff', strokeWeight: 1.5, strokeOpacity: alpha + .1 }
     });
+    bindResultMarker(guess, round.guessPos);
     const line = new google.maps.Polyline({
       path: [round.guessPos, round.truePos], map,
       strokeColor: '#888', strokeOpacity: alpha * .8, strokeWeight: 1.5
@@ -1891,18 +1935,22 @@ function drawRoundResult(km) {
   const current = roundHistory.at(-1);
   const answerMarker = new google.maps.Marker({
     position: current.truePos, map,
+    title: '正解地点のストリートビューを見る',
     label: { text: '正', color: '#fff', fontWeight: '800', fontSize: '12px' },
     icon: { path: google.maps.SymbolPath.CIRCLE, scale: 13, fillColor: '#3f7d52', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2.5 },
     zIndex: 10
   });
+  bindResultMarker(answerMarker, current.truePos, current.truePano);
   map._overlays.push(answerMarker);
   if (current.guessPos) {
     const guessMarkerResult = new google.maps.Marker({
       position: current.guessPos, map,
+      title: '推測地点のストリートビューを見る',
       label: { text: '推', color: '#fff', fontWeight: '800', fontSize: '12px' },
       icon: { path: google.maps.SymbolPath.CIRCLE, scale: 13, fillColor: '#c8553d', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2.5 },
       zIndex: 10
     });
+    bindResultMarker(guessMarkerResult, current.guessPos);
     const line = new google.maps.Polyline({
       path: [current.guessPos, current.truePos], map,
       strokeColor: '#14110d', strokeOpacity: .75, strokeWeight: 2.5,
