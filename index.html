@@ -666,6 +666,7 @@
               <span class="option-copy"><strong>出題エリア</strong><small>練習したい地域を選択</small></span>
               <span class="option-control"><select id="regionSelect" aria-label="出題する地域"></select></span>
             </label>
+            <p class="menu-note hidden" id="regionDescription"></p>
             <p class="menu-note">地域の境界内で候補地点を作り、見つかったStreet View地点も境界内か確認します。地域を選ぶと、その範囲の対角線が得点計算のサイズになります。境界データ: Natural Earth / world-atlas。</p>
           </div>
           <div id="challengeOptions" class="hidden">
@@ -984,6 +985,20 @@ const WORLD_MAP_SIZE_KM = 14916.862;
 const REGION_ATLAS_URL = 'https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-50m.json';
 // 練習対象の手動リスト。撮影済み範囲を固定するとGoogle側の追加地点を除外してしまう。
 const PLAY_REGIONS = Object.freeze([
+  { id: 'europe', name: 'ヨーロッパ', description: '国連M49の欧州区分。ロシア全域を含みます。',
+    boundary: { type: 'atlas-group', featureNames: ['Kosovo'], featureIds: '008 020 040 056 070 100 112 191 203 208 233 234 246 250 276 292 300 336 348 352 372 380 428 438 440 442 470 492 498 499 528 578 616 620 642 643 674 688 703 705 724 744 752 756 804 807 826 831 832 833 248'.split(' ') } },
+  { id: 'africa', name: 'アフリカ', description: '国連M49のアフリカ区分。周辺の島々も含みます。',
+    boundary: { type: 'atlas-group', featureIds: '012 024 072 108 120 132 140 148 174 175 178 180 204 226 231 232 262 266 270 288 324 384 404 426 430 434 450 454 466 478 480 504 508 516 562 566 624 638 646 654 678 686 690 694 706 710 716 728 729 732 748 768 788 800 818 834 854 894 086 250'.split(' ') } },
+  { id: 'asia', name: 'アジア', description: '国連M49のアジア区分と台湾。トルコ・キプロスを含み、ロシアは欧州に分類します。',
+    boundary: { type: 'atlas-group', featureIds: '004 031 048 050 051 064 096 104 116 144 156 158 196 268 275 344 356 360 364 368 376 392 398 400 408 410 414 417 418 422 446 458 462 496 512 524 586 608 626 634 682 702 704 760 762 764 784 792 795 860 887'.split(' ') } },
+  { id: 'southern-hemisphere', name: '南半球', description: '赤道より南の全域。赤道をまたぐ国は南側だけが対象です。',
+    viewport: { south: -85, north: 0, west: -180, east: 180 }, mapSizeKm: WORLD_MAP_SIZE_KM,
+    boundary: { type: 'geojson', geometry: { type: 'MultiPolygon', coordinates: [-180, -90, 0, 90].map(west =>
+      [[[west, -90], [west + 90, -90], [west + 90, 0], [west, 0], [west, -90]]]) } } },
+  { id: 'latin-america', name: '中南米', description: '国連M49の中南米・カリブ区分。メキシコとカリブ海の島々を含みます。',
+    boundary: { type: 'atlas-group', featureIds: '028 032 044 052 068 074 076 084 136 152 170 188 192 212 214 218 222 238 239 254 308 312 320 328 332 340 388 474 484 500 531 533 534 535 558 591 600 604 630 652 659 660 662 663 670 740 780 796 850 858 862 092 250 528'.split(' ') } },
+  { id: 'central-eastern-europe', name: '中東欧', description: '中東欧の練習用区分。東欧10か国・バルト3国・バルカン諸国に、ドイツ・オーストリア・スイス・リヒテンシュタインを加えます。ロシア全域を含みます。',
+    boundary: { type: 'atlas-group', featureNames: ['Kosovo'], featureIds: '008 040 070 100 112 191 203 233 276 300 348 428 438 440 498 499 616 642 643 688 703 705 756 804 807'.split(' ') } },
   { id: '008', name: 'アルバニア', boundary: { type: 'atlas', featureId: '008' } },
   { id: '020', name: 'アンドラ', boundary: { type: 'atlas', featureId: '020' } },
   { id: '032', name: 'アルゼンチン', boundary: { type: 'atlas', featureId: '032' } },
@@ -1171,9 +1186,17 @@ document.getElementById('settingsBtn').addEventListener('click', () => openKeyMo
 /* ---- メインメニュー / モード設定 ---- */
 function populateRegionSelect() {
   const select = document.getElementById('regionSelect');
-  select.innerHTML = '<option value="world">世界全体</option>' + PLAY_REGIONS
-    .map(({ id, name }) => `<option value="${id}">${name}</option>`)
-    .join('');
+  const options = regions => regions.map(({ id, name }) => `<option value="${id}">${name}</option>`).join('');
+  select.innerHTML = '<option value="world">世界全体</option>'
+    + '<optgroup label="地域区分">' + options(PLAY_REGIONS.filter(region => region.description)) + '</optgroup>'
+    + '<optgroup label="国・地域">' + options(PLAY_REGIONS.filter(region => !region.description)) + '</optgroup>';
+}
+
+function updateRegionDescription() {
+  const region = PLAY_REGIONS.find(item => item.id === document.getElementById('regionSelect').value);
+  const description = document.getElementById('regionDescription');
+  description.textContent = region?.description || '';
+  description.classList.toggle('hidden', !region?.description);
 }
 
 function syncPerQuestionTimeLimitControl() {
@@ -1324,6 +1347,10 @@ function regionMapSizeKm(polygons) {
 }
 
 function regionMapBounds(region) {
+  if (region.viewport) {
+    const { south, north, west, east } = region.viewport;
+    return new google.maps.LatLngBounds({ lat: south, lng: west }, { lat: north, lng: east });
+  }
   const coords = region.polygons.flatMap(polygon => polygon[0] || []);
   if (!coords.length) return null;
   const latBounds = coords.reduce((bounds, point) => ({
@@ -1352,7 +1379,7 @@ async function loadRegionGeometry(regionId) {
   const region = PLAY_REGIONS.find(item => item.id === regionId);
   if (!region) throw new Error('選択した出題地域が見つかりません');
   let feature;
-  if (region.boundary.type === 'atlas') {
+  if (region.boundary.type === 'atlas' || region.boundary.type === 'atlas-group') {
     if (!regionAtlasPromise) {
       regionAtlasPromise = fetch(REGION_ATLAS_URL).then(res => {
         if (!res.ok) throw new Error(`境界データの取得に失敗しました (${res.status})`);
@@ -1363,7 +1390,24 @@ async function loadRegionGeometry(regionId) {
       });
     }
     const features = await regionAtlasPromise;
-    feature = features.find(item => String(item.id).padStart(3, '0') === region.boundary.featureId);
+    if (region.boundary.type === 'atlas-group') {
+      const selected = features.filter(item => region.boundary.featureIds.includes(String(item.id).padStart(3, '0'))
+        || region.boundary.featureNames?.includes(item.properties?.name));
+      feature = { geometry: { type: 'MultiPolygon', coordinates: selected.flatMap(item => {
+        const polygons = item.geometry.type === 'Polygon' ? [item.geometry.coordinates] : item.geometry.coordinates;
+        // このatlasでは仏・蘭の海外領土が本国と同じ地物に入るため、国IDだけでは欧州からはみ出す。
+        if (!['250', '528'].includes(String(item.id).padStart(3, '0'))) return polygons;
+        return polygons.filter(polygon => {
+          const bounds = polygonBounds(polygon);
+          const lat = (bounds.minLat + bounds.maxLat) / 2;
+          const lng = (bounds.minLng + bounds.maxLng) / 2;
+          const group = lat > 30 ? 'europe' : lng > 0 ? 'africa' : 'latin-america';
+          return regionId === group;
+        });
+      }) } };
+    } else {
+      feature = features.find(item => String(item.id).padStart(3, '0') === region.boundary.featureId);
+    }
   } else if (region.boundary.type === 'geojson') {
     feature = { geometry: region.boundary.geometry };
   } else {
@@ -1378,7 +1422,7 @@ async function loadRegionGeometry(regionId) {
       (bounds.maxLat - bounds.minLat) * (bounds.maxLng - bounds.minLng) * Math.cos(latMid * Math.PI / 180));
     return { polygon, bounds, weight };
   });
-  return { polygons, components, mapSizeKm: regionMapSizeKm(polygons) };
+  return { polygons, components, viewport: region.viewport, mapSizeKm: region.mapSizeKm || regionMapSizeKm(polygons) };
 }
 
 function randomRegionPoint(region, rng) {
@@ -1476,6 +1520,7 @@ function openMainMenu() {
 
 populateRegionSelect();
 restoreFreePlaySettings();
+updateRegionDescription();
 document.querySelectorAll('[data-game-mode]').forEach(btn => {
   btn.addEventListener('click', () => selectMenuMode(btn.dataset.gameMode));
 });
@@ -1493,7 +1538,10 @@ document.getElementById('questionCountLimitInput').addEventListener('input', () 
   saveFreePlaySettings();
 });
 document.getElementById('movementAllowed').addEventListener('change', saveFreePlaySettings);
-document.getElementById('regionSelect').addEventListener('change', saveFreePlaySettings);
+document.getElementById('regionSelect').addEventListener('change', () => {
+  updateRegionDescription();
+  saveFreePlaySettings();
+});
 document.getElementById('startGameBtn').addEventListener('click', startSelectedGame);
 document.getElementById('menuBtn').addEventListener('click', openMainMenu);
 document.getElementById('summaryMenuBtn').addEventListener('click', openMainMenu);
