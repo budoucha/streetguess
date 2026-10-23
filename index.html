@@ -1920,7 +1920,7 @@ function drawRoundResult(km) {
     const marker = new google.maps.Marker({
       position: round.truePos, map,
       title: '正解地点のストリートビューを見る',
-      label: { text: '正', color: 'rgba(255,255,255,.7)', fontWeight: '700', fontSize: '10px' },
+      label: { text: 'S', color: 'rgba(255,255,255,.7)', fontWeight: '700', fontSize: '10px' },
       icon: { path: google.maps.SymbolPath.CIRCLE, scale: 7, fillColor: '#3f7d52', fillOpacity: alpha, strokeColor: '#fff', strokeWeight: 1.5, strokeOpacity: alpha + .1 }
     });
     bindResultMarker(marker, round.truePos, round.truePano);
@@ -1929,7 +1929,7 @@ function drawRoundResult(km) {
     const guess = new google.maps.Marker({
       position: round.guessPos, map,
       title: '推測地点のストリートビューを見る',
-      label: { text: '推', color: 'rgba(255,255,255,.7)', fontWeight: '700', fontSize: '10px' },
+      label: { text: 'G', color: 'rgba(255,255,255,.7)', fontWeight: '700', fontSize: '10px' },
       icon: { path: google.maps.SymbolPath.CIRCLE, scale: 7, fillColor: '#c8553d', fillOpacity: alpha, strokeColor: '#fff', strokeWeight: 1.5, strokeOpacity: alpha + .1 }
     });
     bindResultMarker(guess, round.guessPos);
@@ -1944,7 +1944,7 @@ function drawRoundResult(km) {
   const answerMarker = new google.maps.Marker({
     position: current.truePos, map,
     title: '正解地点のストリートビューを見る',
-    label: { text: '正', color: '#fff', fontWeight: '800', fontSize: '12px' },
+    label: { text: 'S', color: '#fff', fontWeight: '800', fontSize: '12px' },
     icon: { path: google.maps.SymbolPath.CIRCLE, scale: 13, fillColor: '#3f7d52', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2.5 },
     zIndex: 10
   });
@@ -1954,7 +1954,7 @@ function drawRoundResult(km) {
     const guessMarkerResult = new google.maps.Marker({
       position: current.guessPos, map,
       title: '推測地点のストリートビューを見る',
-      label: { text: '推', color: '#fff', fontWeight: '800', fontSize: '12px' },
+      label: { text: 'G', color: '#fff', fontWeight: '800', fontSize: '12px' },
       icon: { path: google.maps.SymbolPath.CIRCLE, scale: 13, fillColor: '#c8553d', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2.5 },
       zIndex: 10
     });
