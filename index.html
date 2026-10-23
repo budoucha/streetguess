@@ -105,13 +105,21 @@
     color: var(--ink); background: var(--paper); border: 0; border-radius: 4px;
     font: inherit; font-size: 12px; font-weight: 700;
   }
-  #timeLimitInput:disabled {
+  .option-control input:disabled {
     color: #7b746b;
     background: #c9c2b7;
     cursor: not-allowed;
     opacity: .68;
   }
-  #timeLimitControl.disabled small { color: #81796f; }
+  .option-control.disabled small { color: #81796f; }
+  .option-error { color: #f09580; font-size: 12px; margin-top: 6px; }
+  .session-stats { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; color: var(--paper); font-size: 12px; }
+  .session-stat.pending { opacity: .45; }
+  .score-change { margin-left: 5px; font-size: 10px; }
+  .score-change.up { color: #8cdea2; }
+  .score-change.down { color: #ff9b8d; }
+  #summaryStats { margin: 16px 0; font-size: 16px; line-height: 1.8; }
+  #summaryStats .session-stat { display: block; }
   #regionSelect { width: min(220px, 36vw); }
   .toggle-input { width: 18px; height: 18px; accent-color: var(--accent); }
   .challenge-spec {
@@ -622,7 +630,7 @@
           <button class="mode-card active" type="button" data-game-mode="free" role="radio" aria-checked="true">
             <span class="mode-stamp">CUSTOM</span>
             <span class="mode-name">自由プレイ</span>
-            <span class="mode-meta">ラウンド数を決めず、自分好みのルールで世界を巡ります。</span>
+            <span class="mode-meta">出題数やルールを自分好みに設定して世界を巡ります。</span>
           </button>
           <button class="mode-card" type="button" data-game-mode="challenge" role="radio" aria-checked="false">
             <span class="mode-stamp">CHALLENGE</span>
@@ -634,13 +642,22 @@
           <div id="freeOptions">
             <div class="option-title">自由プレイ設定</div>
             <label class="option-row">
-              <span class="option-copy"><strong>時間制限</strong><small>30秒単位で設定</small></span>
-              <span class="option-control" id="timeLimitControl">
-                <input class="toggle-input" id="timerEnabled" type="checkbox">
-                <input id="timeLimitInput" type="number" value="120" min="30" max="1800" step="30" aria-label="制限時間（秒）">
+              <span class="option-copy"><strong>1問あたりの制限時間</strong><small>30秒単位で設定</small></span>
+              <span class="option-control" id="perQuestionTimeLimitControl">
+                <input class="toggle-input" id="perQuestionTimeLimitEnabled" type="checkbox" aria-label="1問あたりの時間制限を有効にする">
+                <input id="perQuestionTimeLimitInput" type="number" value="120" min="30" max="1800" step="30" aria-label="1問あたりの制限時間（秒）">
                 <small>秒</small>
               </span>
             </label>
+            <label class="option-row">
+              <span class="option-copy"><strong>セッションの出題数制限</strong><small>回答した問題数で終了</small></span>
+              <span class="option-control" id="questionCountLimitControl">
+                <input class="toggle-input" id="questionCountLimitEnabled" type="checkbox" aria-label="出題数制限を有効にする">
+                <input id="questionCountLimitInput" type="number" value="5" min="1" step="1" aria-label="セッションの出題数" aria-describedby="questionCountError">
+                <small>問</small>
+              </span>
+            </label>
+            <div id="questionCountError" class="option-error" role="alert"></div>
             <label class="option-row">
               <span class="option-copy"><strong>初期位置から移動</strong><small>視点の回転とズームは常に可能</small></span>
               <span class="option-control"><input class="toggle-input" id="movementAllowed" type="checkbox" checked></span>
@@ -667,11 +684,12 @@
     </div>
   </section>
 
-  <section id="summaryScreen" class="hidden" aria-label="チャレンジ結果">
+  <section id="summaryScreen" class="hidden" aria-label="セッション結果">
     <div class="menu-board summary-board">
-      <div class="menu-kicker">Challenge complete</div>
-      <h2 class="summary-title">5ラウンド完了</h2>
+      <div class="menu-kicker" id="summaryKicker">Challenge complete</div>
+      <h2 class="summary-title" id="summaryTitle">5ラウンド完了</h2>
       <div class="summary-total" id="summaryTotal"></div>
+      <div id="summaryStats" class="hidden"></div>
       <div id="summaryRounds"></div>
       <div class="summary-actions">
         <button class="btn ghost" id="summaryMenuBtn" type="button">メインメニュー</button>
@@ -735,6 +753,7 @@
             <div class="result-val" id="totalScoreVal"></div>
           </div>
         </div>
+        <div id="sessionStats" class="session-stats hidden" aria-live="polite"></div>
         <div class="result-verdict" id="verdict"></div>
       </div>
       <div class="ri-actions">
@@ -1056,6 +1075,9 @@ const PLAY_REGIONS = Object.freeze([
 
 let selectedMenuMode = 'free';
 let gameActive = false;
+let preparingGame = false;
+let isSearching = false;
+let roundSearchRequestId = 0;
 let gameConfig = null;
 let roundNumber = 1;
 let roundRandom = Math.random;
@@ -1085,12 +1107,14 @@ function getSavedFreePlaySettings() {
 }
 
 function saveFreePlaySettings() {
-  const seconds = Number(document.getElementById('timeLimitInput').value);
+  const seconds = Number(document.getElementById('perQuestionTimeLimitInput').value);
   const regionId = document.getElementById('regionSelect').value;
   try {
     localStorage.setItem(FREE_PLAY_SETTINGS_KEY, JSON.stringify({
-      timerEnabled: document.getElementById('timerEnabled').checked,
-      timeLimitSeconds: Number.isFinite(seconds) ? seconds : 120,
+      perQuestionTimeLimitEnabled: document.getElementById('perQuestionTimeLimitEnabled').checked,
+      perQuestionTimeLimitSeconds: Number.isFinite(seconds) ? seconds : 120,
+      questionCountLimitEnabled: document.getElementById('questionCountLimitEnabled').checked,
+      questionCountLimit: document.getElementById('questionCountLimitInput').value,
       allowMovement: document.getElementById('movementAllowed').checked,
       regionId
     }));
@@ -1152,30 +1176,60 @@ function populateRegionSelect() {
     .join('');
 }
 
-function syncTimeLimitControl() {
-  const enabled = document.getElementById('timerEnabled').checked;
-  document.getElementById('timeLimitInput').disabled = !enabled;
-  document.getElementById('timeLimitControl').classList.toggle('disabled', !enabled);
+function syncPerQuestionTimeLimitControl() {
+  const enabled = document.getElementById('perQuestionTimeLimitEnabled').checked;
+  document.getElementById('perQuestionTimeLimitInput').disabled = !enabled;
+  document.getElementById('perQuestionTimeLimitControl').classList.toggle('disabled', !enabled);
+}
+
+function readQuestionCountLimit() {
+  const raw = document.getElementById('questionCountLimitInput').value.trim();
+  const count = Number(raw);
+  return raw !== '' && Number.isSafeInteger(count) && count >= 1 ? count : null;
+}
+
+function syncQuestionCountLimitControl() {
+  const enabled = document.getElementById('questionCountLimitEnabled').checked;
+  const input = document.getElementById('questionCountLimitInput');
+  const invalid = enabled && readQuestionCountLimit() === null;
+  input.disabled = !enabled;
+  input.setAttribute('aria-invalid', String(invalid));
+  document.getElementById('questionCountLimitControl').classList.toggle('disabled', !enabled);
+  document.getElementById('questionCountError').textContent = invalid ? '出題数は1以上の整数で入力してください。' : '';
+  updateStartButton();
+}
+
+function updateStartButton() {
+  const invalid = selectedMenuMode === 'free'
+    && document.getElementById('questionCountLimitEnabled').checked && readQuestionCountLimit() === null;
+  document.getElementById('startGameBtn').disabled = !mapsLoaded || preparingGame || invalid;
 }
 
 function restoreFreePlaySettings() {
   const saved = getSavedFreePlaySettings();
   if (!saved) {
-    syncTimeLimitControl();
+    syncPerQuestionTimeLimitControl();
+    syncQuestionCountLimitControl();
     return;
   }
-  const timerEnabled = document.getElementById('timerEnabled');
-  const timeLimitInput = document.getElementById('timeLimitInput');
+  const timerEnabled = document.getElementById('perQuestionTimeLimitEnabled');
+  const timeLimitInput = document.getElementById('perQuestionTimeLimitInput');
   const movementAllowed = document.getElementById('movementAllowed');
   const regionSelect = document.getElementById('regionSelect');
-  timerEnabled.checked = saved.timerEnabled === true;
-  if (Number.isFinite(saved.timeLimitSeconds)) {
-    timeLimitInput.value = String(Math.min(1800, Math.max(30, Math.round(saved.timeLimitSeconds / 30) * 30)));
+  timerEnabled.checked = (saved.perQuestionTimeLimitEnabled ?? saved.timerEnabled) === true;
+  const savedSeconds = saved.perQuestionTimeLimitSeconds ?? saved.timeLimitSeconds;
+  if (Number.isFinite(savedSeconds)) {
+    timeLimitInput.value = String(Math.min(1800, Math.max(30, Math.round(savedSeconds / 30) * 30)));
+  }
+  document.getElementById('questionCountLimitEnabled').checked = saved.questionCountLimitEnabled === true;
+  if (typeof saved.questionCountLimit === 'string' || typeof saved.questionCountLimit === 'number') {
+    document.getElementById('questionCountLimitInput').value = String(saved.questionCountLimit);
   }
   if (typeof saved.allowMovement === 'boolean') movementAllowed.checked = saved.allowMovement;
   const savedRegionId = saved.regionId ?? saved.countryId;
   if ([...regionSelect.options].some(option => option.value === savedRegionId)) regionSelect.value = savedRegionId;
-  syncTimeLimitControl();
+  syncPerQuestionTimeLimitControl();
+  syncQuestionCountLimitControl();
 }
 
 function selectMenuMode(mode) {
@@ -1188,6 +1242,7 @@ function selectMenuMode(mode) {
   document.getElementById('freeOptions').classList.toggle('hidden', mode !== 'free');
   document.getElementById('challengeOptions').classList.toggle('hidden', mode !== 'challenge');
   document.getElementById('menuError').textContent = '';
+  updateStartButton();
 }
 
 // 出題エリアの境界・候補点生成を変更するときは docs/area-selection.md も更新する。
@@ -1342,16 +1397,20 @@ function randomRegionPoint(region, rng) {
 }
 
 function readFreePlayConfig() {
-  const timerEnabled = document.getElementById('timerEnabled').checked;
-  const rawSeconds = Number(document.getElementById('timeLimitInput').value);
-  const seconds = Math.min(1800, Math.max(30, Math.round(rawSeconds / 30) * 30));
-  document.getElementById('timeLimitInput').value = String(seconds);
+  const perQuestionTimeLimitEnabled = document.getElementById('perQuestionTimeLimitEnabled').checked;
+  const rawSeconds = Number(document.getElementById('perQuestionTimeLimitInput').value);
+  const seconds = Number.isFinite(rawSeconds) ? Math.min(1800, Math.max(30, Math.round(rawSeconds / 30) * 30)) : 120;
+  const questionCountLimitEnabled = document.getElementById('questionCountLimitEnabled').checked;
+  const questionCountLimit = readQuestionCountLimit();
+  if (questionCountLimitEnabled && questionCountLimit === null) throw new Error('出題数は1以上の整数で入力してください。');
+  document.getElementById('perQuestionTimeLimitInput').value = String(seconds);
   saveFreePlaySettings();
   const regionSelect = document.getElementById('regionSelect');
   const selectedOption = regionSelect.selectedOptions[0];
   return {
     mode: 'free', roundLimit: null,
-    timeLimitSeconds: timerEnabled ? seconds : 0,
+    perQuestionTimeLimitSeconds: perQuestionTimeLimitEnabled ? seconds : 0,
+    questionCountLimitEnabled, questionCountLimit,
     allowMovement: document.getElementById('movementAllowed').checked,
     regionId: regionSelect.value,
     regionName: selectedOption?.textContent || '世界全体'
@@ -1359,15 +1418,16 @@ function readFreePlayConfig() {
 }
 
 async function startSelectedGame() {
-  if (!mapsLoaded || !map || !pano) return;
+  if (!mapsLoaded || !map || !pano || preparingGame) return;
   const startBtn = document.getElementById('startGameBtn');
   const errorEl = document.getElementById('menuError');
   startBtn.disabled = true;
+  preparingGame = true;
   startBtn.textContent = 'ルートを準備中…';
   errorEl.textContent = '';
   try {
     gameConfig = selectedMenuMode === 'challenge' ? {
-      mode: 'challenge', roundLimit: 5, timeLimitSeconds: 180,
+      mode: 'challenge', roundLimit: 5, perQuestionTimeLimitSeconds: 180,
       allowMovement: true, regionId: 'world', regionName: '世界全体'
     } : readFreePlayConfig();
     currentRegionGeometry = gameConfig.regionId === 'world'
@@ -1385,18 +1445,21 @@ async function startSelectedGame() {
     document.getElementById('gameStatus').classList.remove('hidden');
     document.getElementById('sourceToggleWrap').classList.toggle('hidden', gameConfig.mode === 'challenge');
     document.getElementById('skipBtn').classList.toggle('hidden', gameConfig.mode === 'challenge');
-    document.getElementById('roundIndicator').classList.toggle('hidden', gameConfig.mode !== 'challenge');
+    document.getElementById('roundIndicator').classList.toggle('hidden', !sessionQuestionLimit());
     document.getElementById('panBtn').classList.toggle('hidden', !gameConfig.allowMovement);
     beginRoundSearch();
   } catch (error) {
     errorEl.textContent = error.message || 'ゲームを開始できませんでした。';
-    startBtn.disabled = false;
     startBtn.textContent = 'この設定で開始';
+  } finally {
+    preparingGame = false;
+    updateStartButton();
   }
 }
 
 function openMainMenu() {
   gameActive = false;
+  roundSearchRequestId += 1;
   stopRoundTimer();
   hideStatus();
   document.getElementById('mainMenu').classList.remove('hidden');
@@ -1407,7 +1470,7 @@ function openMainMenu() {
   document.getElementById('resultInfo').classList.remove('show');
   document.getElementById('subcontrols').classList.remove('hidden');
   const startBtn = document.getElementById('startGameBtn');
-  startBtn.disabled = !mapsLoaded;
+  updateStartButton();
   startBtn.textContent = mapsLoaded ? 'この設定で開始' : '地図を準備中…';
 }
 
@@ -1416,18 +1479,26 @@ restoreFreePlaySettings();
 document.querySelectorAll('[data-game-mode]').forEach(btn => {
   btn.addEventListener('click', () => selectMenuMode(btn.dataset.gameMode));
 });
-document.getElementById('timerEnabled').addEventListener('change', () => {
-  syncTimeLimitControl();
+document.getElementById('perQuestionTimeLimitEnabled').addEventListener('change', () => {
+  syncPerQuestionTimeLimitControl();
   saveFreePlaySettings();
 });
-document.getElementById('timeLimitInput').addEventListener('change', saveFreePlaySettings);
+document.getElementById('perQuestionTimeLimitInput').addEventListener('change', saveFreePlaySettings);
+document.getElementById('questionCountLimitEnabled').addEventListener('change', () => {
+  syncQuestionCountLimitControl();
+  saveFreePlaySettings();
+});
+document.getElementById('questionCountLimitInput').addEventListener('input', () => {
+  syncQuestionCountLimitControl();
+  saveFreePlaySettings();
+});
 document.getElementById('movementAllowed').addEventListener('change', saveFreePlaySettings);
 document.getElementById('regionSelect').addEventListener('change', saveFreePlaySettings);
 document.getElementById('startGameBtn').addEventListener('click', startSelectedGame);
 document.getElementById('menuBtn').addEventListener('click', openMainMenu);
 document.getElementById('summaryMenuBtn').addEventListener('click', openMainMenu);
 document.getElementById('retryChallengeBtn').addEventListener('click', () => {
-  selectMenuMode('challenge');
+  selectMenuMode(gameConfig?.mode || 'free');
   startSelectedGame();
 });
 
@@ -1457,13 +1528,20 @@ function randomLatLng(rng = Math.random) {
 
 function beginRoundSearch() {
   stopRoundTimer();
+  isSearching = true;
+  roundSearchRequestId += 1;
+  truePos = null;
+  guessPos = null;
+  const button = document.getElementById('guessBtn');
+  button.disabled = true;
+  button.dataset.mode = '';
   roundRandom = Math.random;
   findRandomPano();
 }
 
 // 探索回数・検索半径・返却地点の再検証を変更するときは docs/area-selection.md も更新する。
-function findRandomPano(attempt = 0) {
-  if (!gameActive) return;
+function findRandomPano(attempt = 0, requestId = roundSearchRequestId) {
+  if (!gameActive || requestId !== roundSearchRequestId) return;
   const MAX = currentRegionGeometry ? 240 : 120;
   if (attempt >= MAX) {
     const area = gameConfig?.regionName || '指定エリア';
@@ -1484,7 +1562,7 @@ function findRandomPano(attempt = 0) {
       : google.maps.StreetViewSource.DEFAULT,
     preference: google.maps.StreetViewPreference.NEAREST
   }, (data, status) => {
-    if (!gameActive) return;
+    if (!gameActive || requestId !== roundSearchRequestId) return;
     if (status === google.maps.StreetViewStatus.OK) {
       const found = { lat: data.location.latLng.lat(), lng: data.location.latLng.lng() };
       if (!currentRegionGeometry || pointInRegion(found, currentRegionGeometry)) {
@@ -1492,11 +1570,12 @@ function findRandomPano(attempt = 0) {
         return;
       }
     }
-    findRandomPano(attempt + 1);
+    findRandomPano(attempt + 1, requestId);
   });
 }
 
 function startRound(data) {
+  isSearching = false;
   isReviewing = false;
   setMapExpanded(false); // マップ縮小リセット
   setPCMapExpanded(false); // PC展開リセット
@@ -1539,9 +1618,41 @@ function resetRoundMapViewport() {
 }
 
 function updateGameStatus() {
-  if (gameConfig?.mode === 'challenge') {
-    document.getElementById('roundIndicator').textContent = `ラウンド ${roundNumber} / ${gameConfig.roundLimit}`;
+  const limit = sessionQuestionLimit();
+  if (limit) {
+    document.getElementById('roundIndicator').textContent = `ラウンド ${roundHistory.length + 1} / ${limit}`;
   }
+}
+
+function sessionQuestionLimit() {
+  return gameConfig?.mode === 'challenge' ? gameConfig.roundLimit
+    : gameConfig?.questionCountLimitEnabled ? gameConfig.questionCountLimit : null;
+}
+
+function sessionStatistics(rounds) {
+  if (!rounds.length) return { average: null, trimmedAverage: null };
+  const scores = rounds.map(round => round.score);
+  const { sum, best, worst } = scores.reduce((stats, score) => ({
+    sum: stats.sum + score, best: Math.max(stats.best, score), worst: Math.min(stats.worst, score)
+  }), { sum: 0, best: -Infinity, worst: Infinity });
+  return {
+    average: sum / scores.length,
+    trimmedAverage: scores.length < 3 ? null
+      : (sum - best - worst) / (scores.length - 2)
+  };
+}
+
+function sessionStatsMarkup(rounds, includeChanges = false) {
+  const stats = sessionStatistics(rounds);
+  const previous = sessionStatistics(rounds.slice(0, -1));
+  const format = value => value.toLocaleString('ja-JP', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return [['average', '平均'], ['trimmedAverage', '最高・最低を各1問除外']].map(([key, label]) => {
+    const value = stats[key];
+    const delta = value === null || previous[key] === null ? null : value - previous[key];
+    const change = includeChanges && delta !== null
+      ? `<small class="score-change ${delta > 0 ? 'up' : delta < 0 ? 'down' : ''}">(${delta > 0 ? '+' : delta < 0 ? '−' : '±'}${format(Math.abs(delta))})</small>` : '';
+    return `<span class="session-stat${value === null ? ' pending' : ''}">${label}: <b>${value === null ? '—' : format(value)} 点</b>${change}</span>`;
+  }).join('');
 }
 
 function formatClock(seconds) {
@@ -1568,14 +1679,14 @@ function startRoundTimer() {
   const flashEl = document.getElementById('countdownFlash');
   lastCountdownFlashSecond = null;
   flashEl.classList.remove('flash');
-  if (!gameConfig?.timeLimitSeconds) {
+  if (!gameConfig?.perQuestionTimeLimitSeconds) {
     timerEl.classList.add('hidden');
     timerEl.textContent = '';
     timerEl.classList.remove('warning', 'danger');
     return;
   }
   timerEl.classList.remove('hidden');
-  roundDeadline = Date.now() + gameConfig.timeLimitSeconds * 1000;
+  roundDeadline = Date.now() + gameConfig.perQuestionTimeLimitSeconds * 1000;
   const tick = () => {
     const remaining = Math.max(0, Math.ceil((roundDeadline - Date.now()) / 1000));
     timerEl.textContent = formatClock(remaining);
@@ -1597,7 +1708,7 @@ function onMapClick(e) {
 }
 
 function placeGuessAtLatLng(latLng) {
-  if (!latLng || isReviewing) return;
+  if (!latLng || !gameActive || isSearching || isReviewing) return;
   // 初回ピン打ちで waiting 解除 → 確定するに切り替え
   const gb2 = document.getElementById('guessBtn');
   if (gb2.classList.contains('waiting')) {
@@ -1662,7 +1773,7 @@ async function updatePlonkGuideLink(pos, requestId) {
 }
 
 function submitGuess(timedOut = false) {
-  if (!gameActive || isReviewing || !truePos || (!timedOut && !guessPos)) return;
+  if (!gameActive || isSearching || isReviewing || !truePos || (!timedOut && !guessPos)) return;
   stopRoundTimer();
   const finalGuess = guessPos ? { ...guessPos } : null;
   const km = finalGuess ? haversine(finalGuess, truePos) : null;
@@ -1680,6 +1791,8 @@ function submitGuess(timedOut = false) {
   document.getElementById('verdict').textContent = km === null ? 'ピンが置かれなかったため、このラウンドは0点です。' : verdictText(km);
   document.getElementById('totalMetric').classList.toggle('hidden', gameConfig.mode !== 'challenge');
   document.getElementById('totalScoreVal').textContent = `${totalScore.toLocaleString('ja-JP')} 点`;
+  document.getElementById('sessionStats').classList.toggle('hidden', gameConfig.mode !== 'free');
+  if (gameConfig.mode === 'free') document.getElementById('sessionStats').innerHTML = sessionStatsMarkup(roundHistory, true);
   document.getElementById('resultInfo').classList.add('show');
   document.getElementById('subcontrols').classList.add('hidden');
   document.getElementById('mapLinkBtn').href =
@@ -1688,9 +1801,9 @@ function submitGuess(timedOut = false) {
   updatePlonkGuideLink({ ...truePos }, ++plonkGuideRequestId);
 
   const gBtn = document.getElementById('guessBtn');
-  const finalRound = gameConfig.roundLimit && roundNumber >= gameConfig.roundLimit;
-  gBtn.textContent = gameConfig.mode === 'challenge'
-    ? (finalRound ? '最終結果を見る' : '次のラウンド')
+  const finalRound = sessionQuestionLimit() && roundHistory.length >= sessionQuestionLimit();
+  gBtn.textContent = finalRound ? '最終結果を見る' : gameConfig.mode === 'challenge' || sessionQuestionLimit()
+    ? '次のラウンド'
     : 'もう一回遊ぶ';
   gBtn.disabled = false;
   gBtn.dataset.mode = finalRound ? 'summary' : 'again';
@@ -2032,6 +2145,12 @@ function initMapExpandListeners() {
 }
 
 function playAgain() {
+  if (!gameActive || !isReviewing) return;
+  if (sessionQuestionLimit() && roundHistory.length >= sessionQuestionLimit()) {
+    showSessionSummary();
+    return;
+  }
+  isReviewing = false;
   document.getElementById('resultInfo').classList.remove('show');
   document.getElementById('subcontrols').classList.remove('hidden');
   // ボタンを「確定する」に戻す
@@ -2043,10 +2162,18 @@ function playAgain() {
   beginRoundSearch();
 }
 
-function showChallengeSummary() {
+function showSessionSummary() {
   stopRoundTimer();
+  gameActive = false;
+  const challenge = gameConfig.mode === 'challenge';
   const total = roundHistory.reduce((sum, round) => sum + round.score, 0);
+  document.getElementById('summaryKicker').textContent = challenge ? 'Challenge complete' : 'Session complete';
+  document.getElementById('summaryTitle').textContent = `${roundHistory.length}ラウンド完了`;
+  document.getElementById('summaryTotal').classList.toggle('hidden', !challenge);
   document.getElementById('summaryTotal').textContent = `${total.toLocaleString('ja-JP')} / 25,000`;
+  document.getElementById('summaryStats').classList.toggle('hidden', challenge);
+  document.getElementById('summaryStats').innerHTML = challenge ? '' : sessionStatsMarkup(roundHistory);
+  document.getElementById('retryChallengeBtn').textContent = challenge ? 'もう一度挑戦' : '同じ設定で遊ぶ';
   document.getElementById('summaryRounds').innerHTML = roundHistory.map((round, index) => {
     const distance = round.km === null
       ? '時間切れ'
@@ -2086,7 +2213,7 @@ window.initGame = function() {
 
   document.getElementById('guessBtn').addEventListener('click', () => {
     const btn = document.getElementById('guessBtn');
-    if (btn.dataset.mode === 'summary') showChallengeSummary();
+    if (btn.dataset.mode === 'summary') showSessionSummary();
     else if (btn.dataset.mode === 'again') playAgain();
     else submitGuess();
   });
@@ -2137,7 +2264,7 @@ window.initGame = function() {
   setTimeout(repositionSVZoom, 800);
   hideStatus();
   const startBtn = document.getElementById('startGameBtn');
-  startBtn.disabled = false;
+  updateStartButton();
   startBtn.textContent = 'この設定で開始';
 };
 

@@ -1,52 +1,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-
-const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
-const source = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)][0][1];
+const { app, source, geometry } = require('./app-harness.cjs');
 const added = ['643', '398', '304', '356', '788', '784', '512', '422', '704'];
-const square = (x, y, size) => [[x,y],[x+size,y],[x+size,y+size],[x,y+size],[x,y]];
-const geometry = { type: 'MultiPolygon', coordinates: [
-  [square(0, 0, 10), square(3, 3, 2)], [square(20, 20, 2)]
-] };
-
-function app(saved = null, script = source) {
-  const storage = new Map(saved ? [['streetguess_free_play_settings', JSON.stringify(saved)]] : []);
-  const elements = new Map();
-  function element(id) {
-    if (!elements.has(id)) {
-      const el = { value: id === 'timeLimitInput' ? '120' : '', checked: id === 'movementAllowed',
-        textContent: '', disabled: false, style: {}, dataset: {},
-        classList: { add() {}, remove() {}, toggle() {} }, addEventListener() {} };
-      Object.defineProperty(el, 'innerHTML', { set(markup) {
-        this.options = [...markup.matchAll(/<option value="([^"]+)">([^<]+)<\/option>/g)]
-          .map((m) => ({ value: m[1], textContent: m[2] }));
-        if (this.options.length) this.value = this.options[0].value;
-      }});
-      Object.defineProperty(el, 'selectedOptions', { get() {
-        return this.options.filter(option => option.value === this.value);
-      }});
-      elements.set(id, el);
-    }
-    return elements.get(id);
-  }
-  let fetchCount = 0;
-  const context = vm.createContext({ console, Math, setTimeout, clearTimeout, setInterval, clearInterval,
-    document: { getElementById: element, querySelector: element, querySelectorAll: () => [] },
-    localStorage: { getItem: key => storage.get(key) || null, setItem: (key, value) => storage.set(key, value) },
-    window: {},
-    google: { maps: { StreetViewSource: { GOOGLE: 'google', DEFAULT: 'default' },
-      StreetViewStatus: { OK: 'OK' }, StreetViewPreference: { NEAREST: 'nearest' } } },
-    fetch: async () => { fetchCount++; return { ok: true, json: async () => ({ objects: { countries: {} } }) }; }
-  });
-  const run = code => vm.runInContext(code, context);
-  run(script);
-  run(`topojson = window.topojson = { feature: () => ({ features: PLAY_REGIONS.map(region =>
-    ({ id: region.boundary.featureId, geometry: ${JSON.stringify(geometry)} })) }) };`);
-  return { run, context, element, storage, fetchCount: () => fetchCount };
-}
 
 function seeded() {
   let state = 123456789;
@@ -68,7 +23,7 @@ test('legacy selections survive and are saved under regionId', () => {
   assert.equal(config.regionId, '392');
   assert.equal(config.regionName, '日本');
   assert.equal(config.allowMovement, false);
-  assert.equal(config.timeLimitSeconds, 180);
+  assert.equal(config.perQuestionTimeLimitSeconds, 180);
   const saved = JSON.parse(a.storage.get('streetguess_free_play_settings'));
   assert.equal(saved.regionId, '392');
   assert.equal(saved.countryId, undefined);
