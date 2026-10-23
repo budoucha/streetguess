@@ -105,6 +105,7 @@
     color: var(--ink); background: var(--paper); border: 0; border-radius: 4px;
     font: inherit; font-size: 12px; font-weight: 700;
   }
+  .option-control input[type="number"] { width: 90px; min-width: 0; }
   .option-control input:disabled {
     color: #7b746b;
     background: #c9c2b7;
@@ -562,13 +563,14 @@
       right: auto !important; bottom: auto !important;
       width: 100% !important;
       flex: 0 0 auto;
+      max-height: calc(100dvh - 120px);
       background: var(--ink);
       padding: 8px 10px;
       gap: 6px;
     }
 
     /* mapWrap: 固定高さ */
-    #mapWrap { height: 200px; }
+    #mapWrap { height: 200px; min-height: 120px; flex-shrink: 1; }
     /* タッチ展開: 2倍 */
     #mapWrap.expanded { height: 400px !important; }
 
@@ -612,6 +614,11 @@
       justify-content: center;
       padding-inline: 8px;
     }
+  }
+  @media (max-width: 380px) {
+    .option-row { flex-wrap: wrap; gap: 8px; }
+    .option-copy { flex-basis: 100%; }
+    .option-control { margin-left: auto; }
   }
 </style>
 </head>
@@ -667,7 +674,7 @@
               <span class="option-control"><select id="regionSelect" aria-label="出題する地域"></select></span>
             </label>
             <p class="menu-note hidden" id="regionDescription"></p>
-            <p class="menu-note">地域の境界内で候補地点を作り、見つかったStreet View地点も境界内か確認します。地域を選ぶと、その範囲の対角線が得点計算のサイズになります。境界データ: Natural Earth / world-atlas。</p>
+            <p class="menu-note">地域を選ぶと、その広さに応じて得点基準も変わります。出題されるStreet View地点が選択範囲内にあることを確認します。境界データ: Natural Earth / world-atlas。</p>
           </div>
           <div id="challengeOptions" class="hidden">
             <div class="option-title">チャレンジルール</div>
@@ -1095,7 +1102,6 @@ let isSearching = false;
 let roundSearchRequestId = 0;
 let reviewViewRequestId = 0;
 let gameConfig = null;
-let roundNumber = 1;
 let roundRandom = Math.random;
 let currentMapSizeKm = WORLD_MAP_SIZE_KM;
 let currentRegionGeometry = null;
@@ -1236,14 +1242,14 @@ function restoreFreePlaySettings() {
     syncQuestionCountLimitControl();
     return;
   }
-  const timerEnabled = document.getElementById('perQuestionTimeLimitEnabled');
-  const timeLimitInput = document.getElementById('perQuestionTimeLimitInput');
+  const perQuestionTimeLimitEnabled = document.getElementById('perQuestionTimeLimitEnabled');
+  const perQuestionTimeLimitInput = document.getElementById('perQuestionTimeLimitInput');
   const movementAllowed = document.getElementById('movementAllowed');
   const regionSelect = document.getElementById('regionSelect');
-  timerEnabled.checked = (saved.perQuestionTimeLimitEnabled ?? saved.timerEnabled) === true;
+  perQuestionTimeLimitEnabled.checked = (saved.perQuestionTimeLimitEnabled ?? saved.timerEnabled) === true;
   const savedSeconds = saved.perQuestionTimeLimitSeconds ?? saved.timeLimitSeconds;
   if (Number.isFinite(savedSeconds)) {
-    timeLimitInput.value = String(Math.min(1800, Math.max(30, Math.round(savedSeconds / 30) * 30)));
+    perQuestionTimeLimitInput.value = String(Math.min(1800, Math.max(30, Math.round(savedSeconds / 30) * 30)));
   }
   document.getElementById('questionCountLimitEnabled').checked = saved.questionCountLimitEnabled === true;
   if (typeof saved.questionCountLimit === 'string' || typeof saved.questionCountLimit === 'number') {
@@ -1479,7 +1485,6 @@ async function startSelectedGame() {
       ? null : await loadRegionGeometry(gameConfig.regionId);
     currentMapSizeKm = currentRegionGeometry?.mapSizeKm || WORLD_MAP_SIZE_KM;
     roundHistory = [];
-    roundNumber = 1;
     gameActive = true;
     document.getElementById('resultInfo').classList.remove('show');
     document.getElementById('subcontrols').classList.remove('hidden');
@@ -2262,7 +2267,6 @@ function playAgain() {
   gBtn.textContent = '確定する';
   gBtn.disabled = true;
   gBtn.dataset.mode = '';
-  if (gameConfig.mode === 'challenge') roundNumber += 1;
   beginRoundSearch();
 }
 

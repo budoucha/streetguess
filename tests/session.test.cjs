@@ -123,3 +123,16 @@ test('searching cannot submit the previous location or count a skipped question'
   a.run('beginRoundSearch()');
   assert.equal(a.run('roundHistory.length'), 1);
 });
+
+test('a delayed panorama search from an abandoned round cannot start a later session', () => {
+  const a = app();
+  const pending = [], started = [];
+  a.context.service = {getPanorama: (request, callback) => pending.push(callback)};
+  a.context.started = started;
+  a.run(`svService = service; gameActive = true; gameConfig = {mode:'free'};
+    startRound = data => started.push(data.location.pano); beginRoundSearch(); beginRoundSearch();`);
+  const response = pano => ({location:{pano, latLng:{lat:()=>1,lng:()=>1}}});
+  pending[0](response('abandoned'), 'OK');
+  pending[1](response('latest'), 'OK');
+  assert.deepEqual(started, ['latest']);
+});
