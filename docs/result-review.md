@@ -11,3 +11,7 @@
 APIの使用方法: [Google Maps Street View Service](https://developers.google.com/maps/documentation/javascript/streetview)。
 
 自動確認: `node --test tests/results.test.cjs`。
+
+## 採点コメント（Issue #20）
+
+世界全体は従来の距離別コメントを使用します。地域指定は、そのエリアの採点サイズを反映した得点でコメントを選びます。4500・3500・2000・500点を境目とし、「ほぼ完璧」は4900点以上かつ1 km未満に限定します。小さいエリアで低得点になった短距離の回答を、距離だけで高評価にしません。地域指定では大陸・方角・同じ地域を推測する文言を使用しません。

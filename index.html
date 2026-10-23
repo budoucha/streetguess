@@ -1776,7 +1776,15 @@ function placeGuessAtLatLng(latLng) {
   document.getElementById('guessBtn').disabled = false;
 }
 
-function verdictText(km) {
+function verdictText(km, score = calculateScore(km)) {
+  if (gameConfig?.regionId && gameConfig.regionId !== 'world') {
+    if (km < 1 && score >= 4900) return 'ほぼ完璧！その場に立っていたも同然です。';
+    if (score >= 4500) return 'お見事。選んだエリアでも高得点です！';
+    if (score >= 3500) return 'いい線いってます。手がかりをよく捉えました。';
+    if (score >= 2000) return 'あと一歩。景色の違いを見比べてみましょう。';
+    if (score >= 500) return 'もう少し場所を絞れそうです。手がかりを探してみましょう。';
+    return '選んだエリアの景色を覚えて、次こそは。';
+  }
   if (km < 1)    return 'ほぼ完璧！その場に立っていたも同然です。';
   if (km < 50)   return 'お見事。すぐ近くまで当てました。';
   if (km < 250)  return 'いい線いってます。同じ地域です。';
@@ -1839,7 +1847,7 @@ function submitGuess(timedOut = false) {
     ? '時間切れ'
     : km < 1 ? `${Math.round(km * 1000)} m` : `${km.toLocaleString('ja-JP', { maximumFractionDigits: 0 })} km`;
   document.getElementById('scoreVal').textContent = `${score.toLocaleString('ja-JP')} 点`;
-  document.getElementById('verdict').textContent = km === null ? 'ピンが置かれなかったため、このラウンドは0点です。' : verdictText(km);
+  document.getElementById('verdict').textContent = km === null ? 'ピンが置かれなかったため、このラウンドは0点です。' : verdictText(km, score);
   document.getElementById('totalMetric').classList.toggle('hidden', gameConfig.mode !== 'challenge');
   document.getElementById('totalScoreVal').textContent = `${totalScore.toLocaleString('ja-JP')} 点`;
   document.getElementById('sessionStats').classList.toggle('hidden', gameConfig.mode !== 'free');

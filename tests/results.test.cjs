@@ -2,6 +2,21 @@ const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { app } = require('./app-harness.cjs');
 
+test('regional verdicts reflect score scale even at short distances; world keeps its distance bands', () => {
+  const a = app();
+  a.run("gameConfig = {mode:'free', regionId:'392'}; currentMapSizeKm = 1");
+  const low = a.run('verdictText(.5)');
+  assert.doesNotMatch(low, /完璧|お見事|大陸|方角|同じ地域/);
+  a.run('currentMapSizeKm = 1000');
+  assert.match(a.run('verdictText(.5)'), /完璧/);
+  for (const score of [0, 499, 500, 1999, 2000, 3499, 3500, 4499, 4500, 4900, 5000]) {
+    a.context.score = score;
+    assert.doesNotMatch(a.run('verdictText(100, score)'), /大陸|方角|同じ地域/);
+  }
+  a.run("gameConfig.regionId = 'world'");
+  assert.match(a.run('verdictText(2000, 100)'), /大陸/);
+});
+
 function reviewApp() {
   const a = app();
   const calls = [], requests = [];
